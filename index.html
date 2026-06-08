@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JsonLens — JSON 可视化浏览器</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#0d1117;--card:#161b22;--border:#30363d;--text:#c9d1d9;--text2:#8b949e;--accent:#58a6ff;--accent2:#3fb950;--accent3:#d2a8ff;--warn:#d29922;--error:#f85149;--hover:#1f2937;--input:#0d1117;--key:#79c0ff;--str:#a5d6ff;--num:#79c0ff;--bool:#ff7b72;--null:#ffa657;--bracket:#8b949e}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;overflow:hidden}
+.toolbar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--border);flex-shrink:0}
+.toolbar h1{font-size:16px;color:#fff;margin-right:8px;white-space:nowrap}
+.toolbar h1 span{font-size:11px;color:var(--accent2);background:rgba(63,185,80,.15);padding:2px 6px;border-radius:4px;margin-left:6px}
+.search-box{flex:1;max-width:400px;position:relative}
+.search-box input{width:100%;padding:6px 10px 6px 28px;background:var(--input);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;outline:none}
+.search-box input:focus{border-color:var(--accent)}
+.search-box .search-icon{position:absolute;left:8px;top:50%;transform:translateY(-50%);color:var(--text2);font-size:13px}
+.search-count{font-size:11px;color:var(--text2);white-space:nowrap;min-width:40px}
+.btn{padding:5px 10px;border:1px solid var(--border);border-radius:5px;background:var(--card);color:var(--text);cursor:pointer;font-size:12px;transition:all .15s;white-space:nowrap}
+.btn:hover{background:var(--hover);border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.main{flex:1;overflow:auto;position:relative}
+.dropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:16px;border:2px dashed var(--border);margin:20px;border-radius:12px;transition:all .2s}
+.dropzone.dragover{border-color:var(--accent);background:rgba(88,166,255,.05)}
+.dropzone .icon{font-size:48px;opacity:.5}
+.dropzone p{color:var(--text2);font-size:14px}
+.dropzone .or{color:var(--text2);font-size:12px}
+.dropzone textarea{width:80%;max-width:600px;height:120px;padding:10px;background:var(--input);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:monospace;font-size:13px;resize:vertical;outline:none}
+.dropzone textarea:focus{border-color:var(--accent)}
+.tree{padding:8px 0;font-family:'SFMono-Regular',Consolas,monospace;font-size:13px;line-height:1.6}
+.tree-node{padding-left:20px;position:relative}
+.tree-node.root{padding-left:0}
+.tree-line{display:flex;align-items:flex-start;cursor:pointer;padding:1px 4px;border-radius:3px;transition:background .1s}
+.tree-line:hover{background:var(--hover)}
+.tree-line.highlight{background:rgba(210,168,255,.2)}
+.tree-line.search-match{background:rgba(255,215,0,.2)}
+.tree-toggle{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;color:var(--text2);font-size:10px;flex-shrink:0;transition:transform .15s}
+.tree-toggle.collapsed{transform:rotate(-90deg)}
+.tree-toggle.leaf{visibility:hidden}
+.tree-key{color:var(--key);margin-right:4px}
+.tree-colon{color:var(--text2);margin-right:4px}
+.tree-value{word-break:break-all}
+.tree-value.str{color:var(--str)}
+.tree-value.num{color:var(--num)}
+.tree-value.bool{color:var(--bool)}
+.tree-value.null{color:var(--null);font-style:italic}
+.tree-bracket{color:var(--bracket);font-size:12px}
+.tree-count{color:var(--text2);font-size:11px;margin-left:4px}
+.tree-children{overflow:hidden;transition:max-height .2s}
+.tree-children.collapsed{max-height:0!important}
+.tree-preview{color:var(--text2);font-size:12px;margin-left:4px;max-width:400px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.statusbar{display:flex;align-items:center;gap:12px;padding:4px 12px;background:var(--card);border-top:1px solid var(--border);font-size:11px;color:var(--text2);flex-shrink:0}
+.statusbar .path{color:var(--accent);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.statusbar .type{color:var(--accent3)}
+.stats-panel{padding:12px;background:var(--card);border-top:1px solid var(--border);display:none;flex-shrink:0}
+.stats-panel.show{display:block}
+.stats-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.stat-item{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:8px;text-align:center}
+.stat-item .val{font-size:18px;color:var(--accent);font-weight:600}
+.stat-item .lbl{font-size:10px;color:var(--text2);margin-top:2px}
+.output-panel{display:none;padding:12px;background:var(--card);border-top:1px solid var(--border);flex-shrink:0}
+.output-panel.show{display:block}
+.output-panel pre{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:10px;font-size:12px;max-height:200px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+.hidden{display:none}
+@media(max-width:768px){
+.toolbar{flex-wrap:wrap}
+.search-box{max-width:100%;order:10;width:100%}
+}
+</style>
+</head>
+<body>
+<div class="toolbar">
+<h1>🔍 JsonLens <span>离线</span></h1>
+<div class="search-box">
+<span class="search-icon">🔎</span>
+<input type="text" id="searchInput" placeholder="搜索 key 或 value... (Ctrl+F)" oninput="doSearch()" onkeydown="searchKeydown(event)">
+</div>
+<span class="search-count" id="searchCount"></span>
+<button class="btn" onclick="toggleStats()">📊 统计</button>
+<button class="btn" onclick="formatJson()">格式化</button>
+<button class="btn" onclick="minifyJson()">压缩</button>
+<button class="btn" onclick="copyResult()">复制</button>
+<button class="btn" onclick="expandAll()">展开全部</button>
+<button class="btn" onclick="collapseAll()">折叠全部</button>
+<label class="btn" style="cursor:pointer">📂 打开<input type="file" accept=".json" onchange="openFile(event)" style="display:none"></label>
+</div>
+
+<div class="main" id="mainArea">
+<div class="dropzone" id="dropzone">
+<div class="icon">📄</div>
+<p>拖拽 .json 文件到此处</p>
+<div class="or">— 或者粘贴 JSON —</div>
+<textarea id="jsonInput" placeholder='{"name":"JsonLens","version":1}'></textarea>
+<button class="btn primary" onclick="parseFromInput()" style="margin-top:8px">解析</button>
+</div>
+<div class="tree hidden" id="treeView"></div>
+</div>
+
+<div class="stats-panel" id="statsPanel">
+<div class="stats-grid" id="statsGrid"></div>
+</div>
+
+<div class="output-panel" id="outputPanel">
+<pre id="outputContent"></pre>
+</div>
+
+<div class="statusbar">
+<span class="path" id="statusPath">就绪</span>
+<span class="type" id="statusType"></span>
+<span id="statusSize"></span>
+</div>
+
+<script>
+let jsonData = null;
+let searchMatches = [];
+let searchIndex = -1;
+
+// === Drop Zone ===
+const dropzone = document.getElementById('dropzone');
+const mainArea = document.getElementById('mainArea');
+
+mainArea.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('dragover'); });
+mainArea.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+mainArea.addEventListener('drop', e => {
+  e.preventDefault();
+  dropzone.classList.remove('dragover');
+  const file = e.dataTransfer.files[0];
+  if (file) readFile(file);
+});
+
+function readFile(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      jsonData = JSON.parse(e.target.result);
+      renderTree(jsonData);
+    } catch(err) {
+      alert('JSON 解析失败: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+}
+
+function openFile(e) {
+  const file = e.target.files[0];
+  if (file) readFile(file);
+}
+
+function parseFromInput() {
+  const text = document.getElementById('jsonInput').value.trim();
+  if (!text) return;
+  try {
+    jsonData = JSON.parse(text);
+    renderTree(jsonData);
+  } catch(err) {
+    alert('JSON 解析失败: ' + err.message);
+  }
+}
+
+// === Tree Rendering ===
+function renderTree(data) {
+  dropzone.classList.add('hidden');
+  document.getElementById('treeView').classList.remove('hidden');
+  const tree = document.getElementById('treeView');
+  tree.innerHTML = '';
+  tree.appendChild(buildNode(data, '', null, true));
+  updateStats(data);
+  document.getElementById('statusSize').textContent = JSON.stringify(data).length + ' 字符';
+}
+
+function buildNode(value, key, parentPath, isRoot) {
+  const container = document.createElement('div');
+  container.className = 'tree-node' + (isRoot ? ' root' : '');
+
+  const type = getType(value);
+  const path = parentPath !== null ? (parentPath ? parentPath + '.' + key : key) : '';
+
+  if (type === 'object' || type === 'array') {
+    const entries = type === 'object' ? Object.entries(value) : value.map((v, i) => [i, v]);
+    const count = entries.length;
+
+    const line = document.createElement('div');
+    line.className = 'tree-line';
+    line.dataset.path = path;
+    line.onmouseenter = () => showPath(path, type, count);
+    line.onmouseleave = clearPath;
+
+    const toggle = document.createElement('span');
+    toggle.className = 'tree-toggle';
+    toggle.textContent = '▼';
+    toggle.onclick = (e) => { e.stopPropagation(); toggleNode(toggle, children); };
+
+    const keySpan = key !== '' ? `<span class="tree-key">"${escHtml(String(key))}"</span><span class="tree-colon">:</span>` : '';
+    const bracket = type === 'object' ? '{' : '[';
+    const bracketClose = type === 'object' ? '}' : ']';
+    const countSpan = `<span class="tree-count">${count} ${type === 'object' ? 'keys' : 'items'}</span>`;
+
+    // Preview for collapsed state
+    let preview = '';
+    if (count <= 3 && count > 0) {
+      const previewItems = entries.slice(0, 3).map(([k, v]) => {
+        const vt = getType(v);
+        if (vt === 'string') return `"${escHtml(v.substring(0, 20))}${v.length > 20 ? '...' : ''}"`;
+        if (vt === 'object') return '{...}';
+        if (vt === 'array') return '[...]';
+        return String(v);
+      });
+      preview = `<span class="tree-preview">${previewItems.join(', ')}</span>`;
+    }
+
+    line.innerHTML = `${keySpan}<span class="tree-bracket">${bracket}</span>${countSpan}${preview}`;
+    line.prepend(toggle);
+
+    const children = document.createElement('div');
+    children.className = 'tree-children';
+
+    for (const [k, v] of entries) {
+      children.appendChild(buildNode(v, k, path, false));
+    }
+
+    const closeLine = document.createElement('div');
+    closeLine.className = 'tree-line';
+    closeLine.innerHTML = `<span class="tree-bracket">${bracketClose}</span>`;
+    closeLine.style.paddingLeft = '20px';
+
+    container.appendChild(line);
+    container.appendChild(children);
+    container.appendChild(closeLine);
+  } else {
+    const line = document.createElement('div');
+    line.className = 'tree-line';
+    line.dataset.path = path;
+    line.onmouseenter = () => showPath(path, type, null);
+    line.onmouseleave = clearPath;
+
+    const keySpan = key !== '' ? `<span class="tree-key">"${escHtml(String(key))}"</span><span class="tree-colon">:</span>` : '';
+    let valHtml = '';
+    if (type === 'string') valHtml = `<span class="tree-value str">"${escHtml(value)}"</span>`;
+    else if (type === 'number') valHtml = `<span class="tree-value num">${value}</span>`;
+    else if (type === 'boolean') valHtml = `<span class="tree-value bool">${value}</span>`;
+    else valHtml = `<span class="tree-value null">null</span>`;
+
+    line.innerHTML = `<span class="tree-toggle leaf">▼</span>${keySpan}${valHtml}`;
+    container.appendChild(line);
+  }
+
+  return container;
+}
+
+function toggleNode(toggle, children) {
+  const collapsed = children.classList.toggle('collapsed');
+  toggle.classList.toggle('collapsed', collapsed);
+}
+
+function expandAll() {
+  document.querySelectorAll('.tree-children.collapsed').forEach(el => el.classList.remove('collapsed'));
+  document.querySelectorAll('.tree-toggle.collapsed').forEach(el => el.classList.remove('collapsed'));
+}
+
+function collapseAll() {
+  document.querySelectorAll('.tree-children').forEach(el => el.classList.add('collapsed'));
+  document.querySelectorAll('.tree-toggle:not(.leaf)').forEach(el => el.classList.add('collapsed'));
+}
+
+// === Search ===
+function doSearch() {
+  const query = document.getElementById('searchInput').value.trim().toLowerCase();
+  // Clear previous highlights
+  document.querySelectorAll('.search-match').forEach(el => el.classList.remove('search-match'));
+  document.querySelectorAll('.highlight').forEach(el => el.classList.remove('highlight'));
+  searchMatches = [];
+  searchIndex = -1;
+
+  if (!query) {
+    document.getElementById('searchCount').textContent = '';
+    return;
+  }
+
+  document.querySelectorAll('.tree-line').forEach(line => {
+    const text = line.textContent.toLowerCase();
+    if (text.includes(query)) {
+      line.classList.add('search-match');
+      searchMatches.push(line);
+    }
+  });
+
+  if (searchMatches.length > 0) {
+    searchIndex = 0;
+    highlightCurrent();
+    document.getElementById('searchCount').textContent = `${searchIndex + 1}/${searchMatches.length}`;
+  } else {
+    document.getElementById('searchCount').textContent = '0/0';
+  }
+}
+
+function searchKeydown(e) {
+  if (e.key === 'Enter') {
+    if (e.shiftKey) {
+      searchIndex = Math.max(0, searchIndex - 1);
+    } else {
+      searchIndex = Math.min(searchMatches.length - 1, searchIndex + 1);
+    }
+    highlightCurrent();
+    document.getElementById('searchCount').textContent = `${searchIndex + 1}/${searchMatches.length}`;
+  }
+  if (e.key === 'Escape') {
+    document.getElementById('searchInput').value = '';
+    doSearch();
+  }
+}
+
+function highlightCurrent() {
+  document.querySelectorAll('.highlight').forEach(el => el.classList.remove('highlight'));
+  if (searchMatches[searchIndex]) {
+    searchMatches[searchIndex].classList.add('highlight');
+    searchMatches[searchIndex].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+// === Path ===
+function showPath(path, type, count) {
+  document.getElementById('statusPath').textContent = path || '(root)';
+  document.getElementById('statusType').textContent = type + (count !== null ? ` (${count})` : '');
+}
+
+function clearPath() {
+  document.getElementById('statusPath').textContent = '就绪';
+  document.getElementById('statusType').textContent = '';
+}
+
+// === Stats ===
+function updateStats(data) {
+  const stats = analyzeJson(data);
+  const grid = document.getElementById('statsGrid');
+  grid.innerHTML = [
+    { val: stats.keys, lbl: '总 Key 数' },
+    { val: stats.chars, lbl: '总字符数' },
+    { val: stats.depth, lbl: '最大深度' },
+    { val: stats.objects, lbl: '对象数' },
+    { val: stats.arrays, lbl: '数组数' },
+    { val: stats.strings, lbl: '字符串数' },
+    { val: stats.numbers, lbl: '数字数' },
+    { val: stats.booleans, lbl: '布尔数' },
+  ].map(s => `<div class="stat-item"><div class="val">${s.val}</div><div class="lbl">${s.lbl}</div></div>`).join('');
+}
+
+function analyzeJson(data) {
+  let keys = 0, chars = JSON.stringify(data).length, depth = 0, objects = 0, arrays = 0, strings = 0, numbers = 0, booleans = 0;
+  function walk(v, d) {
+    depth = Math.max(depth, d);
+    const t = getType(v);
+    if (t === 'object') { objects++; keys += Object.keys(v).length; Object.values(v).forEach(x => walk(x, d + 1)); }
+    else if (t === 'array') { arrays++; v.forEach(x => walk(x, d + 1)); }
+    else if (t === 'string') strings++;
+    else if (t === 'number') numbers++;
+    else if (t === 'boolean') booleans++;
+  }
+  walk(data, 0);
+  return { keys, chars, depth, objects, arrays, strings, numbers, booleans };
+}
+
+function toggleStats() {
+  document.getElementById('statsPanel').classList.toggle('show');
+}
+
+// === Format/Minify/Copy ===
+function formatJson() {
+  if (!jsonData) return;
+  const out = JSON.stringify(jsonData, null, 2);
+  showOutput(out);
+}
+
+function minifyJson() {
+  if (!jsonData) return;
+  const out = JSON.stringify(jsonData);
+  showOutput(out);
+}
+
+function copyResult() {
+  if (!jsonData) return;
+  navigator.clipboard.writeText(JSON.stringify(jsonData, null, 2));
+}
+
+function showOutput(text) {
+  const panel = document.getElementById('outputPanel');
+  const content = document.getElementById('outputContent');
+  content.textContent = text;
+  panel.classList.toggle('show');
+}
+
+// === Helpers ===
+function getType(v) {
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return 'array';
+  return typeof v;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// === Keyboard Shortcuts ===
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey && e.key === 'f') { e.preventDefault(); document.getElementById('searchInput').focus(); }
+  if (e.ctrlKey && e.key === 'o') { e.preventDefault(); document.querySelector('input[type=file]').click(); }
+});
+
+// === Paste support ===
+document.getElementById('jsonInput').addEventListener('paste', e => {
+  setTimeout(() => {
+    const text = e.target.value.trim();
+    if (text.startsWith('{') || text.startsWith('[')) {
+      try { jsonData = JSON.parse(text); renderTree(jsonData); } catch(err) {}
+    }
+  }, 100);
+});
+</script>
+</body>
+</html>
